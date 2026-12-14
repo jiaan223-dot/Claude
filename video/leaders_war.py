@@ -231,6 +231,16 @@ ROUNDS = [
     (39.0, 45.0, "A", (41, 51), 10, .42, ((28, 52), (40, 52)), "ROUND 6", "Napoleon regroups.\nThe muskets hold the line.", (40, 51, 38)),
     (45.0, 50.5, "A", (50, 47), 12, .55, ((38, 49), (52, 47)), "FINAL BATTLE", "The Volga. 1,000 cannons\nagainst the Mongol horde.", (48, 48, 32)),
 ]
+# one real fact per round, about the leader who attacks in that round
+FACTS = [
+    "He was born Temujin around 1162.\n\"Genghis Khan\" is a title he took in 1206.",
+    "About 600,000 men invaded Russia in 1812.\nFewer than 100,000 made it back.",
+    "Mongol riders brought 3 to 4 spare horses\neach, swapping mounts to keep moving.",
+    "Napoleon trained as an artillery officer.\nCannons were his speciality.",
+    "A 2003 DNA study suggested 16 million\nmen alive today may descend from him.",
+    "He wasn't short: about 1.69 m (5'7\"),\naverage for a Frenchman of his time.",
+    "His Napoleonic Code still shapes the\nlaws of many countries today.",
+]
 CAM_KEYS = [(0, (55, 41, 82)), (T_DROP - .4, (55, 41, 82))]
 for r in ROUNDS: CAM_KEYS += [(r[0] + .9, r[9]), (r[1] - .2, r[9])]
 CAM_KEYS += [(T_VERDICT + 1.5, (45, 45, 80)), (T_END, (45, 45, 76))]
@@ -495,17 +505,28 @@ def frame(i):
             d.rounded_rectangle((W / 2 + 40, y - 2, W / 2 + 40 + wb, y + 30), 10, fill=B["col"])
             text(img, va, (W / 2 - 52, y + 14), 24, WHITE, anchor="rm")
             text(img, vb, (W / 2 + 52, y + 14), 24, WHITE, anchor="lm")
-    for (a, b, side, foc, rad, rate, arr, title, cap, camr) in ROUNDS:
+    for ri, (a, b, side, foc, rad, rate, arr, title, cap, camr) in enumerate(ROUNDS):
         if a <= t < b:
             L = A if side == "A" else B
             kk = back((t - a) / .45)
-            mini = portrait(side, .26, t, glow=1.2)
-            paste_c(img, mini, 120, py + 150)
-            text(img, title, (W / 2 + 90, py + 40), 74 * kk, L["light"], stroke=7, sfill=(0, 0, 0), glow=12)
+            mini = portrait(side, .24, t, glow=1.2)
+            paste_c(img, mini, 115, py + 115)
+            text(img, title, (W / 2 + 90, py + 25), 70 * kk, L["light"], stroke=7, sfill=(0, 0, 0), glow=12)
             al = int(255 * clamp((t - a - .3) / .4))
             for li, line in enumerate(cap.split("\n")):
-                text(img, line, (W / 2 + 90, py + 135 + li * 56), 40, WHITE, "XB", alpha=al)
-            text(img, ("NAPOLEON" if side == "A" else "GENGHIS") + " ATTACKS", (W / 2 + 90, py + 260), 28, L["light"], "B", alpha=al)
+                text(img, line, (W / 2 + 90, py + 105 + li * 50), 38, WHITE, "XB", alpha=al)
+            text(img, ("NAPOLEON" if side == "A" else "GENGHIS") + " ATTACKS", (W / 2 + 90, py + 205), 26, L["light"], "B", alpha=al)
+            # fact card
+            fk = eout((t - a - 1.1) / .5); fal = int(255 * clamp((t - a - 1.1) / .4) * clamp((b - t) / .3))
+            if fal > 0:
+                y0 = py + 250 + (1 - fk) * 40; fill = tuple(int(c * .22) for c in L["col"])
+                card = Image.new("RGBA", (W, H), (0, 0, 0, 0)); cd = ImageDraw.Draw(card)
+                cd.rounded_rectangle((40, y0, W - 40, y0 + 150), 24, fill=fill + (235,), outline=L["light"] + (255,), width=3)
+                cd.rounded_rectangle((70, y0 - 20, 330, y0 + 20), 20, fill=GOLD + (255,))
+                card.putalpha(card.getchannel("A").point(lambda v: v * fal // 255)); img.alpha_composite(card)
+                text(img, "DID YOU KNOW?", (200, y0), 24, (30, 20, 0), alpha=fal)
+                for li, line in enumerate(FACTS[ri].split("\n")):
+                    text(img, line, (W / 2, y0 + 55 + li * 46), 34, WHITE, "XB", alpha=fal)
 
     # ---------------- verdict
     if winner_phase:
