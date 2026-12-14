@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Murder hornet vs army ants</title>
+<meta name="claude:search" content="A vertical 9:16 animated simulation of one Asian giant hornet fighting escalating waves of army ants on a forest floor, viewed from above. Ants swarm and latch on, the hornet bites, stings and takes off to shake them off, with real biology facts on screen. Made to be rendered into a short-form video.">
+<style>
+html,body{margin:0;background:#000;height:100%}
+canvas{display:block;height:100vh;width:auto;max-width:100vw;aspect-ratio:9/16;margin:auto}
+</style></head><body>
+<canvas id="cv" width="1080" height="1920" aria-label="Hornet vs army ants simulation"></canvas>
+<script>
+{
+const cv=document.getElementById('cv'),c=cv.getContext('2d');
+const W=1080,H=1920,FPS=30,TAU=Math.PI*2;
+const AX=0,AY=330,AW=1080,AH=1100;              // arena on screen
+const F='"Inter Display","Inter",system-ui,sans-serif';
+const HC={head:'#f2a51e',thorax:'#2b1a0e',band:'#f0b324',dark:'#3a230f'};
+const ANT={body:'#5b2c17',gaster:'#3b1c0f',shead:'#e2b47a',mand:'#f5e2b8'};
+
+/* ---------------- rng ---------------- */
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let rnd=Math.random;const R=(a,b)=>a+rnd()*(b-a);
+const V=Math.random,VR=(a,b)=>a+V()*(b-a);           // visual-only randomness
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const eout=x=>1-(1-clamp(x))**3;
+const back=x=>{x=clamp(x);const k=1.7;return 1+(k+1)*(x-1)**3+k*(x-1)**2};
+const hyp=Math.hypot;
+
+/* ---------------- static forest floor ---------------- */
+const floor=document.createElement('canvas');floor.width=AW;floor.height=AH;
+{
+ const g=floor.getContext('2d');const r=mulberry(42);
+ const gr=g.createRadialGradient(AW/2,AH/2,100,AW/2,AH/2,800);gr.addColorStop(0,'#9a7a52');gr.addColorStop(1,'#5a4128');
+ g.fillStyle=gr;g.fillRect(0,0,AW,AH);
+ for(let i=0;i<5000;i++){g.fillStyle=`rgba(${r()<.5?'20,12,6':'110,85,55'},${.15+r()*.25})`;g.fillRect(r()*AW,r()*AH,1+r()*3,1+r()*3)}
+ for(let i=0;i<70;i++){const x=r()*AW,y=r()*AH,s=r()*.7+.6;g.fillStyle=`rgba(${120+r()*60|0},${110+r()*50|0},${95+r()*40|0},.9)`;g.beginPath();g.ellipse(x,y,6*s,4.5*s,r()*3,0,TAU);g.fill()}
+ const leafCols=['#6b4a22','#7e5a28','#56391c','#8a6a2e','#4f5a24','#6d6a2a','#5c2f1a'];
+ g.globalAlpha=.55;for(let i=0;i<95;i++){
+  const x=r()*AW,y=r()*AH,a=r()*TAU,L=30+r()*55,w=L*(.35+r()*.2);
+  g.save();g.translate(x,y);g.rotate(a);
+  g.fillStyle='rgba(0,0,0,.25)';g.beginPath();g.ellipse(4,5,L/2,w/2,0,0,TAU);g.fill();
+  g.fillStyle=leafCols[r()*leafCols.length|0];g.beginPath();g.moveTo(-L/2,0);g.quadraticCurveTo(0,-w,L/2,0);g.quadraticCurveTo(0,w,-L/2,0);g.fill();
+  g.strokeStyle='rgba(255,230,180,.18)';g.lineWidth=1.5;g.beginPath();g.moveTo(-L/2,0);g.lineTo(L/2,0);g.stroke();
+  for(let k=-2;k<=2;k++){g.beginPath();g.moveTo(k*L/7,0);g.lineTo(k*L/7+L/10,-w/3);g.moveTo(k*L/7,0);g.lineTo(k*L/7+L/10,w/3);g.stroke()}
+  g.restore();
+ }
+ g.globalAlpha=1;for(let i=0;i<12;i++){const x=r()*AW,y=r()*AH,a=r()*TAU,L=80+r()*140;g.strokeStyle='#3b2612';g.lineWidth=5+r()*5;g.lineCap='round';g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*L,y+Math.sin(a)*L);g.stroke();g.strokeStyle='rgba(255,220,170,.12)';g.lineWidth=2;g.stroke()}
+ for(let i=0;i<18;i++){const x=r()*AW,y=r()*AH,rr=60+r()*120;const lg=g.createRadialGradient(x,y,0,x,y,rr);lg.addColorStop(0,'rgba(255,230,150,.16)');lg.addColorStop(1,'rgba(255,230,150,0)');g.fillStyle=lg;g.fillRect(x-rr,y-rr,rr*2,rr*2)}
+}
+
+/* ---------------- simulation ---------------- */
+let S=null;   // round state
+const TUNE={hp:300,wdps:1.4,sdps:3,bite:.14,fling:.75,pin:14,reach:56,up:5,cap:30,sting:.8,srad:55,dive:40,speed:1.4};
+function initRound(seed,nAnts){
+ rnd=mulberry(seed);
+ const h={x:AW/2,y:AH/2,a:-Math.PI/2,hp:TUNE.hp,max:TUNE.hp,alt:0,vx:0,vy:0,bite:.3,sting:1.2,takeoff:1.5,fly:0,tx:0,ty:0,att:[],alive:true,flap:0,state:'ground'};
+ const ants=[];
+ for(let i=0;i<nAnts;i++){
+  const side=rnd()*4|0,u=rnd();let x,y;
+  if(side===0){x=u*AW;y=AH+R(10,120)}else if(side===1){x=-R(10,120);y=u*AH}else if(side===2){x=AW+R(10,120);y=u*AH}else{x=u*AW;y=AH*.55+u*AH*.45+R(10,60);x=rnd()<.5?-R(10,60):AW+R(10,60)}
+  const sol=rnd()<.2;
+  ants.push({x,y,a:Math.atan2(AH/2-y,AW/2-x),sol,spd:sol?R(58,68):R(68,84),alive:true,stun:0,on:false,ox:0,oy:0,alt:0,va:0,leg:rnd()*TAU,dps:sol?TUNE.sdps:TUNE.wdps,dead:0});
+ }
+ S={h,ants,t:0,f:0,over:false,overF:0,winner:null,slow:1,slowT:0,fx:[],dead:[],msgs:[],shake:0,zoom:1,cx:AW/2,cy:AH/2,kills:0,maxAtt:0,pinned:false};
+}
+function fx(o){S.fx.push(o)}
+function msg(t,col){S.msgs.push({t,col,l:1.4})}
+function killAnt(a,how){a.alive=false;a.on=false;S.kills++;S.dead.push({x:a.x,y:a.y,a:a.a,sol:a.sol});
+ fx({k:'burst',x:a.x,y:a.y,l:.3,m:.3,c:how==='sting'?'#ffe066':'#ff6a3d'});}
+
+function stepSim(dt){
+ const h=S.h,A=S.ants;S.t+=dt;
+ const live=A.filter(a=>a.alive);
+ h.att=live.filter(a=>a.on);
+ const nA=h.att.length;S.maxAtt=Math.max(S.maxAtt,nA);
+ // hornet takes damage from gripping ants
+ if(h.alive&&nA){h.hp-=h.att.reduce((s,a)=>s+a.dps,0)*dt;if(V()<nA*dt*3)fx({k:'nick',x:h.x+VR(-30,30),y:h.y+VR(-30,30),l:.25,m:.25})}
+ if(h.alive&&h.hp<=0){h.hp=0;h.alive=false;S.over=true;S.winner='ants';S.slow=.25;S.slowT=1.6;S.shake=14;msg('THE HORNET FALLS','#ff9a3d')}
+ if(h.alive&&!live.length){S.over=true;S.winner='hornet';S.slow=.3;S.slowT=1.2;msg('NO ANTS LEFT','#ffd54a')}
+ if(!h.alive){h.alt=Math.max(0,h.alt-80*dt);for(const a of live){if(a.on){a.x=h.x+a.ox;a.y=h.y+a.oy}}return}
+ // ---- hornet behaviour
+ h.bite-=dt;h.sting-=dt;h.takeoff-=dt;h.flap+=dt;
+ const slowK=Math.max(.15,1-.055*nA);
+ S.pinned=nA>=TUNE.pin;
+ if(h.state==='ground'){
+  if(nA>=TUNE.up&&!S.pinned&&h.takeoff<=0){
+   h.state='up';h.fly=R(1.1,1.7);h.takeoff=R(3,4);
+   // find the quietest spot to land
+   let best=null,bs=-1e9;for(let k=0;k<12;k++){const x=R(120,AW-120),y=R(120,AH-120);let d=1e9,near=0;for(const a of live){const q=hyp(a.x-x,a.y-y);d=Math.min(d,q);if(q<120)near++}const sc=-Math.abs(d-55)+near*2;if(sc>bs){bs=sc;best=[x,y]}}
+   h.tx=best[0];h.ty=best[1];
+   for(const a of h.att){if(rnd()<TUNE.fling){a.on=false;const an=rnd()*TAU,s=R(80,170);a.va=R(90,160);a.alt=1;a.vx=Math.cos(an)*s;a.vy=Math.sin(an)*s;a.stun=R(.8,1.4);if(rnd()<.3)a.dieOnLand=true}}
+   fx({k:'ring',x:h.x,y:h.y,r0:30,r1:150,l:.45,m:.45,c:'#f6e7c8'});S.shake=Math.max(S.shake,7);msg('SHAKE OFF!','#ffd54a');
+  }else{
+   // walk toward nearest ant, bite
+   let tg=null,td=1e9;for(const a of live){if(a.on)continue;const d=hyp(a.x-h.x,a.y-h.y);if(d<td){td=d;tg=a}}
+   if(tg){const ta=Math.atan2(tg.y-h.y,tg.x-h.x);let da=((ta-h.a+Math.PI*3)%TAU)-Math.PI;h.a+=clamp(da,-6*dt,6*dt);
+    if(td>48){h.x+=Math.cos(h.a)*120*slowK*dt;h.y+=Math.sin(h.a)*120*slowK*dt}}
+   if(h.bite<=0){
+    // bite an attached ant first (it is on her), else the one in front
+    let v=null;if(nA&&rnd()<.55)v=h.att[rnd()*nA|0];
+    else{for(const a of live){if(a.on)continue;const d=hyp(a.x-h.x-Math.cos(h.a)*36,a.y-h.y-Math.sin(h.a)*36);if(d<TUNE.reach){v=a;break}}}
+    if(v){killAnt(v,'bite');h.bite=TUNE.bite/Math.max(.5,slowK)}else h.bite=.08;
+   }
+   if(h.sting<=0){
+    const near=live.filter(a=>!a.on&&hyp(a.x-h.x+Math.cos(h.a)*50,a.y-h.y+Math.sin(h.a)*50)<TUNE.srad);
+    if(near.length>=1){near.slice(0,3).forEach(a=>killAnt(a,'sting'));fx({k:'ring',x:h.x-Math.cos(h.a)*55,y:h.y-Math.sin(h.a)*55,r0:10,r1:60,l:.3,m:.3,c:'#ffe066'});h.sting=TUNE.sting}else h.sting=.2;
+   }
+   if(S.pinned&&V()<dt*2)msg('PINNED DOWN!','#ff6a3d');
+  }
+ }else{
+  // flying: up, cruise to landing spot, down
+  h.fly-=dt;
+  if(h.state==='up'){h.alt=Math.min(70,h.alt+220*dt);if(h.alt>=70)h.state='fly'}
+  const dx=h.tx-h.x,dy=h.ty-h.y,d=hyp(dx,dy);
+  if(d>6){h.a=Math.atan2(dy,dx);const sp=Math.min(260,d*2.4);h.x+=dx/d*sp*dt;h.y+=dy/d*sp*dt}
+  if(h.fly<=0&&d<30){h.alt=Math.max(0,h.alt-200*dt);if(h.alt<=0){h.state='ground';fx({k:'ring',x:h.x,y:h.y,r0:20,r1:90,l:.35,m:.35,c:'#d8c2a0'});S.shake=Math.max(S.shake,6);let n=0;for(const a of live){if(!a.on&&a.alt===0&&hyp(a.x-h.x,a.y-h.y)<TUNE.dive){killAnt(a,'sting');n++}}if(n>=3)msg('DIVE BOMB!','#ffd54a')}}
+  for(const a of h.att){a.x=h.x+a.ox;a.y=h.y+a.oy}
+ }
+ // ---- ants
+ for(const a of live){
+  if(a.on){a.x=h.x+a.ox;a.y=h.y+a.oy;a.leg+=dt*20;continue}
+  if(a.alt>0){a.x+=a.vx*dt;a.y+=a.vy*dt;a.va-=420*dt;a.alt+=a.va*dt;a.a+=dt*14;if(a.alt<=0){a.alt=0;if(a.dieOnLand){killAnt(a,'fall')}else fx({k:'dust',x:a.x,y:a.y,l:.3,m:.3})}continue}
+  if(a.stun>0){a.stun-=dt;continue}
+  const gx=h.state==='ground'?h.x:h.tx,gy=h.state==='ground'?h.y:h.ty;   // they follow the scent to where she lands
+  let ta=Math.atan2(gy-a.y,gx-a.x)+Math.sin(S.t*3+a.leg)*.35;
+  let da=((ta-a.a+Math.PI*3)%TAU)-Math.PI;a.a+=clamp(da,-5*dt,5*dt);
+  const sp=a.spd*(h.state==='ground'?1:.8);
+  a.x+=Math.cos(a.a)*sp*dt;a.y+=Math.sin(a.a)*sp*dt;a.leg+=dt*sp*.35;
+  if(h.state==='ground'&&h.alt<5){
+   const d=hyp(a.x-h.x,a.y-h.y);
+   if(d<44&&h.att.length<TUNE.cap){h.att.push(a);a.on=true;const an=Math.atan2(a.y-h.y,a.x-h.x);const rr=R(14,40);a.ox=Math.cos(an)*rr*1.3;a.oy=Math.sin(an)*rr*.8;
+     // rotate offset into the hornet's frame roughly along the body
+     a.a=an+Math.PI;if(rnd()<.25)fx({k:'grip',x:a.x,y:a.y,l:.3,m:.3})}
+  }
+ }
+ // light separation so the swarm reads as a carpet, not a dot
+ for(let i=0;i<live.length;i+=1){const a=live[i];if(a.on||a.alt>0)continue;for(let j=i+1;j<Math.min(live.length,i+14);j++){const b=live[j];if(b.on||b.alt>0)continue;const dx=b.x-a.x,dy=b.y-a.y,d=hyp(dx,dy);if(d>0&&d<10){const o=(10-d)/2;a.x-=dx/d*o;a.y-=dy/d*o;b.x+=dx/d*o;b.y+=dy/d*o}}}
+}
+function stepFrame(){
+ const real=1/FPS;
+ if(S.slowT>0){S.slowT-=real;if(S.slowT<=0)S.slow=1}
+ const dt=real*S.slow*TUNE.speed,k=3;for(let i=0;i<k;i++)stepSim(dt/k);
+ if(S.over&&!S.overF)S.overF=S.f;
+ S.f++;
+ for(const f of S.fx)f.l-=real;S.fx=S.fx.filter(f=>f.l>0);
+ for(const m of S.msgs)m.l-=real;S.msgs=S.msgs.filter(m=>m.l>0);if(S.msgs.length>2)S.msgs.splice(0,S.msgs.length-2);
+ S.shake=Math.max(0,S.shake-real*30);
+ // camera: lean in as the swarm grows on her
+ const h=S.h,nA=h.att.length;
+ const tz=S.over?1.65:1+Math.min(.5,nA*.035);
+ S.zoom+=(tz-S.zoom)*.06;S.cx+=(h.x-S.cx)*.06;S.cy+=(h.y-S.cy)*.06;
+}
+
+/* ---------------- drawing ---------------- */
+function rr(x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r)}
+function txt(s,x,y,size,col,{w=900,al='center',st=0,sc='#000',glow=0,italic=false}={}){
+ c.font=`${italic?'italic ':''}${w} ${size}px ${F}`;c.textAlign=al;c.textBaseline='middle';
+ if(glow){c.shadowColor=col;c.shadowBlur=glow}
+ if(st){c.lineJoin='round';c.lineWidth=st;c.strokeStyle=sc;c.strokeText(s,x,y)}
+ c.fillStyle=col;c.fillText(s,x,y);c.shadowBlur=0;
+}
+function drawAnt(a,t,s=1.4){
+ c.save();c.translate(a.x,a.y);if(a.alt)c.translate(0,-a.alt*.5);c.rotate(a.a);c.scale(s*(1+(a.alt||0)/120),s*(1+(a.alt||0)/120));
+ const sw=Math.sin(a.leg);c.strokeStyle='#2a1309';c.lineWidth=1.6;c.lineCap='round';
+ for(const k of[-1,1])for(const [lx,ph] of [[4,0],[0,Math.PI],[-4,0]]){const sg=Math.sin(a.leg+ph)*(k>0?1:-1);
+  c.beginPath();c.moveTo(lx,0);c.lineTo(lx+3+sg*3,k*6);c.lineTo(lx+1+sg*5,k*11);c.stroke()}
+ c.strokeStyle='rgba(255,225,170,.55)';c.lineWidth=2.2;c.beginPath();c.ellipse(-9,0,6.5,5,0,0,TAU);c.stroke();c.beginPath();c.ellipse(2,0,5,2.8,0,0,TAU);c.stroke();c.beginPath();c.ellipse(a.sol?10:9,0,a.sol?5.5:4,a.sol?5:3.6,0,0,TAU);c.stroke();
+ c.fillStyle=ANT.gaster;c.beginPath();c.ellipse(-9,0,6.5,5,0,0,TAU);c.fill();
+ c.fillStyle=ANT.body;c.beginPath();c.ellipse(-3,0,2,1.8,0,0,TAU);c.fill();c.beginPath();c.ellipse(2,0,5,2.8,0,0,TAU);c.fill();
+ if(a.sol){c.fillStyle=ANT.shead;c.beginPath();c.ellipse(10,0,5.5,5,0,0,TAU);c.fill();
+  c.strokeStyle=ANT.mand;c.lineWidth=2;for(const k of[-1,1]){c.beginPath();c.moveTo(14,k*2.5);c.quadraticCurveTo(24,k*7,21,k*.5);c.stroke()}}
+ else{c.fillStyle=ANT.body;c.beginPath();c.ellipse(9,0,4,3.6,0,0,TAU);c.fill();c.strokeStyle='#c98a4a';c.lineWidth=1.4;for(const k of[-1,1]){c.beginPath();c.moveTo(12,k*1.5);c.quadraticCurveTo(16,k*4,15.5,k*.4);c.stroke()}}
+ c.strokeStyle='#2a1309';c.lineWidth=1;for(const k of[-1,1]){c.beginPath();c.moveTo(11,k*2);c.quadraticCurveTo(15,k*8,19,k*9);c.stroke()}
+ c.fillStyle='rgba(255,220,180,.25)';c.beginPath();c.ellipse(-10,-2,2.5,1.5,0,0,TAU);c.fill();
+ c.restore();
+}
+function drawDeadAnt(d){c.save();c.translate(d.x,d.y);c.rotate(d.a);c.globalAlpha=.75;c.fillStyle='#2b170d';c.beginPath();c.ellipse(-6,0,5,4,0,0,TAU);c.fill();c.beginPath();c.ellipse(3,0,4,2.5,0,0,TAU);c.fill();
+ c.strokeStyle='#2b170d';c.lineWidth=1.2;for(const k of[-1,1])for(const lx of[-2,1,4]){c.beginPath();c.moveTo(lx,0);c.quadraticCurveTo(lx+2,k*5,lx-1,k*3);c.stroke()}c.restore();c.globalAlpha=1}
+function drawHornet(h,t,big=1){
+ c.save();c.translate(h.x,h.y);
+ // shadow on the ground
+ c.fillStyle=`rgba(0,0,0,${.45-h.alt/250})`;c.beginPath();c.ellipse(h.alt*.35,h.alt*.5,52*big,26*big,h.a,0,TAU);c.fill();
+ c.translate(0,-h.alt*.6);const sc=big*(1+h.alt/260);c.rotate(h.a);c.scale(sc,sc);
+ const flying=h.state!=='ground'||big>2;
+ // legs
+ c.strokeStyle='#1d120a';c.lineWidth=3;c.lineCap='round';const lp=Math.sin(t*14)*(flying?0:4);
+ for(const k of[-1,1])for(const [lx,ex,ey] of [[10,26,26],[0,4,32],[-8,-22,30]]){c.beginPath();c.moveTo(lx,0);c.lineTo((lx+ex)/2+lp*k,k*ey*.55);c.lineTo(ex+lp,k*ey);c.stroke()}
+ // abdomen with bands
+ c.save();c.translate(-30,0);
+ c.fillStyle=HC.dark;c.beginPath();c.ellipse(0,0,30,20,0,0,TAU);c.fill();
+ c.save();c.beginPath();c.ellipse(0,0,30,20,0,0,TAU);c.clip();
+ for(let i=0;i<4;i++){c.fillStyle=HC.band;c.fillRect(18-i*13,-22,7,44)}
+ c.restore();
+ c.fillStyle='#1d120a';c.beginPath();c.moveTo(-28,-4);c.lineTo(-40,0);c.lineTo(-28,4);c.fill();
+ c.fillStyle='rgba(255,240,200,.22)';c.beginPath();c.ellipse(6,-8,16,5,0,0,TAU);c.fill();
+ c.restore();
+ // thorax
+ c.fillStyle=HC.thorax;c.beginPath();c.ellipse(4,0,17,15,0,0,TAU);c.fill();
+ c.fillStyle='#4a2f16';c.beginPath();c.ellipse(4,0,9,8,0,0,TAU);c.fill();
+ // head: the giant orange head is the species' signature
+ c.fillStyle=HC.head;c.beginPath();c.ellipse(28,0,13,16,0,0,TAU);c.fill();
+ c.fillStyle='#1a0f08';for(const k of[-1,1]){c.beginPath();c.ellipse(27,k*12,7,4.5,0,0,TAU);c.fill()}
+ c.fillStyle='#1a0f08';for(const k of[-1,1]){c.beginPath();c.moveTo(38,k*3);c.quadraticCurveTo(50,k*9,46,k*1);c.lineTo(40,k*1);c.fill()}
+ c.strokeStyle='#1a0f08';c.lineWidth=2;for(const k of[-1,1]){c.beginPath();c.moveTo(34,k*6);c.quadraticCurveTo(46,k*20,58,k*22);c.stroke()}
+ // wings: blur when flying, folded when walking
+ const flap=flying?Math.sin(t*160):0;
+ c.fillStyle=flying?'rgba(230,240,255,.28)':'rgba(220,230,250,.42)';c.strokeStyle='rgba(255,255,255,.35)';c.lineWidth=1;
+ for(const k of[-1,1]){
+  c.save();c.translate(2,k*8);c.rotate(k*(flying?(.9+flap*.5):.25));
+  c.beginPath();c.ellipse(-26,k*6,34,11,0,0,TAU);c.fill();c.stroke();
+  c.beginPath();c.ellipse(-20,k*14,22,7,k*.2,0,TAU);c.fill();c.stroke();c.restore();
+ }
+ c.restore();
+}
+function cam(f){ // world(arena) -> screen transform
+ const z=S.zoom,sx=S.shake?VR(-S.shake,S.shake):0,sy=S.shake?VR(-S.shake,S.shake):0;
+ const cx=clamp(S.cx,AW/(2*z),AW-AW/(2*z)),cy=clamp(S.cy,AH/(2*z),AH-AH/(2*z));
+ c.translate(AX+AW/2+sx,AY+AH/2+sy);c.scale(z,z);c.translate(-cx,-cy);
+}
+function drawArena(t){
+ c.save();rr(AX,AY,AW,AH,0);c.clip();
+ c.save();cam();c.drawImage(floor,0,0);
+ for(const d of S.dead)drawDeadAnt(d);
+ const h=S.h,live=S.ants.filter(a=>a.alive);
+ for(const a of live)if(!a.on&&!a.alt)drawAnt(a,t);
+ // effects on the ground
+ for(const f of S.fx){const k=f.l/f.m;c.globalAlpha=k;
+  if(f.k==='ring'){c.strokeStyle=f.c;c.lineWidth=4;c.beginPath();c.arc(f.x,f.y,f.r0+(f.r1-f.r0)*(1-k),0,TAU);c.stroke()}
+  if(f.k==='dust'){c.fillStyle='#c9b08a';c.beginPath();c.arc(f.x,f.y,6+14*(1-k),0,TAU);c.fill()}
+ }
+ c.globalAlpha=1;
+ if(h.alive||h.alt>0||true){
+  if(!h.alive){c.save();c.translate(h.x,h.y);c.rotate(Math.sin(t*30)*.05);c.translate(-h.x,-h.y);drawHornet(h,t,1.3);c.restore()}else drawHornet(h,t,1.3);
+ }
+ for(const a of live)if(a.on){c.save();c.translate(0,-h.alt*.6);drawAnt(a,t,1.45);c.restore()}
+ for(const a of live)if(a.alt>0)drawAnt(a,t);
+ for(const f of S.fx){const k=f.l/f.m;c.globalAlpha=k;
+  if(f.k==='burst'){c.fillStyle=f.c;c.shadowColor=f.c;c.shadowBlur=16;for(let i=0;i<7;i++){const an=i/7*TAU+f.x,d=18*(1-k)+4;c.beginPath();c.arc(f.x+Math.cos(an)*d,f.y+Math.sin(an)*d,3*k+1,0,TAU);c.fill()}c.beginPath();c.arc(f.x,f.y,9*k,0,TAU);c.fillStyle='#fff';c.fill();c.shadowBlur=0}
+  if(f.k==='nick'){c.fillStyle='#fff3c4';c.beginPath();c.arc(f.x,f.y-S.h.alt*.6,4*k+1,0,TAU);c.fill()}
+  if(f.k==='grip'){c.strokeStyle='#ffd54a';c.lineWidth=2;c.beginPath();c.arc(f.x,f.y,10*(1.4-k),0,TAU);c.stroke()}
+ }
+ c.globalAlpha=1;c.restore();
+ // flying wind lines
+ if(S.h.state!=='ground'&&S.h.alive){c.strokeStyle='rgba(255,255,255,.08)';c.lineWidth=3;for(let i=0;i<10;i++){const y=AY+((i*137+t*900)%AH);c.beginPath();c.moveTo(0,y);c.lineTo(W,y-40);c.stroke()}}
+ // vignette
+ const vg=c.createRadialGradient(W/2,AY+AH/2,AH*.3,W/2,AY+AH/2,AH*.78);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.6)');c.fillStyle=vg;c.fillRect(AX,AY,AW,AH);
+ c.restore();
+ c.strokeStyle='#f2a51e';c.lineWidth=4;c.beginPath();c.moveTo(0,AY);c.lineTo(W,AY);c.moveTo(0,AY+AH);c.lineTo(W,AY+AH);c.stroke();
+}
+
+/* ---------------- timeline ---------------- */
+const ROUNDS=[{n:50,want:'hornet'},{n:100,want:'hornet'},{n:200,want:'ants'}];
+const FACTS=[
+ ['HORNET','The Asian giant hornet is the world\'s','largest hornet. Queens reach 5 cm.'],
+ ['ANTS','Army ants are nearly blind.','They hunt by smell and touch.'],
+ ['HORNET','A few dozen of these hornets can wipe','out a hive of 30,000 honeybees in hours.'],
+ ['ANTS','One army ant raid can be 15 m wide,','with up to 200,000 ants marching.'],
+ ['HORNET','Its stinger is about 6 mm long','and it can sting again and again.'],
+ ['ANTS','Soldier jaws grip so hard that people','have used them as stitches for wounds.'],
+ ['ANTS','Army ants build their nests out of','their own living bodies, called bivouacs.'],
+ ['FUN FACT','They\'d never meet in the wild: the hornet','lives in Asia, army ants in the Americas.'],
+];
+const INTRO=4.6*FPS|0,OUTRO_R=Math.round(2.6*FPS),VERDICT=6*FPS;
+let PLAN=null;
+function simulateRound(seed,n){initRound(seed,n);let f=0;while(f<40*FPS){stepFrame();f++;if(S.over&&f-S.overF>=Math.round(1.7*FPS))break}return{over:S.over,winner:S.winner,frames:f,overF:S.overF,maxAtt:S.maxAtt,kills:S.kills}}
+function plan(cfg={}){
+ const rounds=[];let seed=cfg.seed||1;
+ const limits=[[8,12.5],[10,15],[9,14]];
+ for(let i=0;i<ROUNDS.length;i++){
+  const R0=ROUNDS[i];let pick=null,best=null;
+  for(let tries=0;tries<200;tries++,seed++){
+   const r=simulateRound(seed,R0.n);const secs=r.frames/FPS;
+   const okLen=secs>=limits[i][0]&&secs<=limits[i][1];
+   if(r.over&&r.winner===R0.want){if(okLen){pick={seed,...r};break}if(!best)best={seed,...r}}
+  }
+  pick=pick||best;if(!pick)throw new Error('no outcome for round '+(i+1));
+  rounds.push({...pick,n:R0.n,want:R0.want});seed++;
+ }
+ let f=INTRO;const segs=[{k:'intro',f0:0,f1:INTRO}];
+ rounds.forEach((r,i)=>{segs.push({k:'round',i,f0:f,f1:f+r.frames+OUTRO_R,r});f+=r.frames+OUTRO_R});
+ segs.push({k:'verdict',f0:f,f1:f+VERDICT});f+=VERDICT;
+ PLAN={rounds,segs,total:f};
+ return{total:f,rounds:rounds.map(r=>({n:r.n,winner:r.winner,secs:+(r.frames/FPS).toFixed(1),seed:r.seed,maxAtt:r.maxAtt})),
+  timeline:{duration:f/FPS,drop:INTRO/FPS,hits:[[.3,.9],...segs.filter(s=>s.k==='round').flatMap(s=>[[s.f0/FPS,.6],[(s.f0+s.r.overF)/FPS,1.0]])],
+   intense:segs.filter(s=>s.k==='round').map(s=>[(s.f0+s.r.frames*.6)/FPS,(s.f0+s.r.overF)/FPS]),outro:segs[segs.length-1].f0/FPS}};
+}
+
+/* ---------------- per-frame render ---------------- */
+let curSeg=-1;
+function header(t,title,sub){
+ c.fillStyle='#0c0805';c.fillRect(0,0,W,AY);
+ const g=c.createLinearGradient(0,0,W,0);g.addColorStop(0,'rgba(242,165,30,.22)');g.addColorStop(1,'rgba(150,60,25,.22)');c.fillStyle=g;c.fillRect(0,0,W,AY);
+ txt('HOW MANY ARMY ANTS DOES IT TAKE',W/2,62,46,'#fff',{st:8});
+ txt('TO BEAT 1 MURDER HORNET?',W/2,122,60,'#f2a51e',{st:8,glow:18});
+ if(title)txt(title,W/2,214,54,'#fff',{st:7,glow:10});
+ if(sub)txt(sub,W/2,276,30,'#e6d4b8',{w:800});
+}
+function bottom(t,f){
+ c.fillStyle='#0c0805';c.fillRect(0,AY+AH,W,H-AY-AH);
+ const h=S.h,live=S.ants.filter(a=>a.alive).length,nA=h.att.length,y=AY+AH+40;
+ // hornet hp
+ txt('MURDER HORNET',40,y,28,'#f2a51e',{al:'left'});
+ rr(40,y+24,520,26,13);c.fillStyle='#2a1c12';c.fill();
+ const k=h.hp/h.max;if(k>0){rr(40,y+24,Math.max(26,520*k),26,13);const g=c.createLinearGradient(40,0,560,0);g.addColorStop(0,'#ff6a1a');g.addColorStop(1,'#ffd54a');c.fillStyle=g;c.fill()}
+ txt(`ANTS LEFT`,W-40,y,28,'#e6d4b8',{al:'right'});txt(String(live),W-40,y+44,52,'#fff',{al:'right',st:6});
+ txt(`GRIPPING HER: ${nA}`,40,y+90,34,nA>=14?'#ff6a3d':'#fff',{al:'left',st:5,glow:nA>=10?16:0});
+ txt(`KILLS ${S.kills}`,W-40,y+96,26,'#e6d4b8',{al:'right'});
+ // fact card
+ const fi=Math.floor(f/(6.2*FPS))%FACTS.length,fl=f%(6.2*FPS),fa=clamp(fl/9)*clamp((6.2*FPS-fl)/9);
+ const [who,l1,l2]=FACTS[fi];const fy=y+140;
+ c.globalAlpha=fa;rr(30,fy,W-60,150,24);c.fillStyle='#24170d';c.fill();c.strokeStyle=who==='ANTS'?'#c8743a':'#f2a51e';c.lineWidth=3;c.stroke();
+ rr(60,fy-20,300,40,20);c.fillStyle='#f2a51e';c.fill();txt('DID YOU KNOW?',210,fy,24,'#2a1600');
+ txt(l1,W/2,fy+58,34,'#fff',{w:800});txt(l2,W/2,fy+104,34,'#fff',{w:800});c.globalAlpha=1;
+}
+function messages(){
+ S.msgs.forEach((m,i)=>{const k=back((1.4-m.l)/.3);c.globalAlpha=clamp(m.l*3);txt(m.t,W/2,AY+120+i*90,74*k,m.col,{st:9,glow:20,italic:true});c.globalAlpha=1});
+}
+function drawIntro(f){
+ const t=f/FPS;
+ c.fillStyle='#0c0805';c.fillRect(0,0,W,H);
+ c.save();c.globalAlpha=.55;c.drawImage(floor,0,AY);c.restore();
+ header(t,'','');
+ // hornet slams in from the top, the ant column from the bottom
+ const kh=back((t-.2)/.5),ka=back((t-.9)/.5);
+ const fake={x:W/2,y:0,a:Math.PI/2,alt:0,state:t<1.4?'fly':'ground'};
+ c.save();c.translate(0,AY+330-(1-kh)*600);drawHornet({...fake,x:W/2,y:0},t,3.2);c.restore();
+ txt('ASIAN GIANT HORNET',W/2,AY+90+(1-kh)*-400,52,'#f2a51e',{st:8,glow:14});
+ txt('Vespa mandarinia · up to 5 cm',W/2,AY+148+(1-kh)*-400,28,'#e6d4b8',{w:800,italic:true});
+ if(t>.9){
+  c.save();for(let i=0;i<34;i++){const a={x:120+(i%17)*50+(i>16?25:0),y:AY+800+(i>16?40:0)+(1-ka)*500,a:-Math.PI/2,sol:i%5===0,leg:t*14+i,alt:0};drawAnt(a,t,2.2)}c.restore();
+  txt('ARMY ANTS',W/2,AY+930+(1-ka)*400,64,'#ffb36b',{st:8,glow:14});
+  txt('Eciton burchellii · 3 to 12 mm',W/2,AY+990+(1-ka)*400,28,'#e6d4b8',{w:800,italic:true});
+ }
+ if(t>1.8){const k=back((t-1.8)/.4);txt('VS',W/2,AY+590,150*k,'#fff',{st:12,glow:30})}
+ c.fillStyle='#0c0805';c.fillRect(0,AY+AH,W,H-AY-AH);
+ if(t>2.4){c.globalAlpha=clamp((t-2.4)/.4);
+  const rows=[['SIZE','HUGE','TINY',1,.15],['WEAPON','STING + JAWS','HOOK JAWS',1,.6],['NUMBERS','JUST 1','UNLIMITED',.05,1]];
+  rows.forEach(([l,a,b,ba,bb],i)=>{const y=AY+AH+70+i*80;txt(l,W/2,y-4,22,'#a89478',{w:800});
+   rr(W/2-40-380*ba,y+14,380*ba,30,10);c.fillStyle='#f2a51e';c.fill();rr(W/2+40,y+14,380*bb,30,10);c.fillStyle='#c8743a';c.fill();
+   txt(a,W/2-52,y+29,22,'#2a1600',{al:'right'});txt(b,W/2+52,y+29,22,'#fff',{al:'left'})});
+  c.globalAlpha=1}
+ if(t<.12){c.fillStyle=`rgba(255,255,255,${1-t/.12})`;c.fillRect(0,0,W,H)}
+}
+function drawRound(seg,lf){
+ const r=seg.r,t=lf/FPS;
+ if(lf===0||curSeg!==seg){initRound(r.seed,r.n);curSeg=seg;for(let i=0;i<lf;i++)stepFrame()}
+ else stepFrame();
+ c.fillStyle='#0c0805';c.fillRect(0,0,W,H);
+ drawArena(t);
+ header(t,`ROUND ${seg.i+1}: ${r.n} ARMY ANTS`,seg.i===0?'Can one hornet hold off a small raid?':seg.i===1?'Double the ants.':'A real army ant raid column.');
+ bottom(t,seg.f0+lf);
+ messages();
+ // round intro banner
+ if(t<1.6){const k=back(t/.4);c.globalAlpha=clamp((1.6-t)/.4);txt(`${r.n} ANTS`,W/2,AY+AH/2,170*k,'#ffb36b',{st:14,glow:30});c.globalAlpha=1}
+ // result banner
+ if(S.over&&lf>=S.overF){const tt=(lf-S.overF)/FPS,k=back(tt/.5);
+  c.fillStyle=`rgba(0,0,0,${Math.min(.55,tt)})`;c.fillRect(0,AY,W,AH);
+  const ants=S.winner==='ants';
+  txt(ants?'ANTS WIN':'HORNET WINS',W/2,AY+AH/2-40,130*k,ants?'#ffb36b':'#f2a51e',{st:14,glow:36});
+  if(tt>.4)txt(ants?`${S.maxAtt} ants were gripping her at once`:`She killed all ${r.n} ants`,W/2,AY+AH/2+60,40,'#fff',{w:800,st:6});
+ }
+ if(t<.08){c.fillStyle=`rgba(255,255,255,${1-t/.08})`;c.fillRect(0,0,W,H)}
+}
+function drawVerdict(seg,lf){
+ const t=lf/FPS;
+ c.fillStyle='#0c0805';c.fillRect(0,0,W,H);
+ c.save();c.globalAlpha=.5;c.drawImage(floor,0,AY);c.restore();
+ // the last round's swarm, frozen
+ c.save();c.globalAlpha=.85;drawArena(t);c.restore();
+ c.fillStyle='rgba(0,0,0,.6)';c.fillRect(0,AY,W,AH);
+ header(t,'THE ANSWER','');
+ const k=back(t/.6);
+ txt('IT TAKES ABOUT',W/2,AY+300,56,'#fff',{st:8});
+ txt(String(PLAN.rounds[2].n),W/2,AY+500,260*k,'#ffb36b',{st:16,glow:40});
+ txt('ARMY ANTS',W/2,AY+700,90,'#ffb36b',{st:12,glow:20});
+ if(t>1)txt('to take down one murder hornet',W/2,AY+800,40,'#fff',{w:800,st:6});
+ c.fillStyle='#0c0805';c.fillRect(0,AY+AH,W,H-AY-AH);
+ if(t>1.4){c.globalAlpha=clamp((t-1.4)/.4);txt('(in this simulation)',W/2,AY+AH+60,30,'#a89478',{w:700,italic:true});
+  rr(170,AY+AH+120,W-340,86,43);c.fillStyle='#f2a51e';c.fill();txt('Agree? Comment below',W/2,AY+AH+163,42,'#2a1600');c.globalAlpha=1}
+ if(t<.1){c.fillStyle=`rgba(255,255,255,${1-t/.1})`;c.fillRect(0,0,W,H)}
+}
+function renderFrame(f){
+ const seg=PLAN.segs.find(s=>f>=s.f0&&f<s.f1)||PLAN.segs[PLAN.segs.length-1];const lf=f-seg.f0;
+ if(seg.k==='intro')drawIntro(lf);else if(seg.k==='round')drawRound(seg,lf);else{if(lf===0){stepFrame()}else stepFrame();drawVerdict(seg,lf)}
+ // film grain
+ c.fillStyle='rgba(255,255,255,.025)';for(let i=0;i<400;i++)c.fillRect(V()*W,V()*H,2,2);
+}
+function survey(n,k=12,tune){if(tune)Object.assign(TUNE,tune);let w={hornet:0,ants:0,none:0},secs=[],att=[];for(let s=1;s<=k;s++){const r=simulateRound(1000+s,n);w[r.winner||'none']++;secs.push(+(r.frames/FPS).toFixed(1));att.push(r.maxAtt)}return{n,...w,secs,att}}
+window.__iw={survey,plan,renderFrame,frame:f=>{renderFrame(f);return cv.toDataURL('image/jpeg',.9)}};
+// live preview when opened in a browser
+if(!/[?&]render/.test(location.search)){
+ const info=plan();let f=0;
+ (function loop(){renderFrame(f);f=(f+1)%info.total;if(f===0)curSeg=-1;requestAnimationFrame(loop)})();
+}
+}
+</script>
+</body></html>
