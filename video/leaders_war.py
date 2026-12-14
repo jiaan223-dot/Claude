@@ -683,7 +683,11 @@ if __name__ == "__main__":
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
                            "-i", wav, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k",
                            "-shortest", "-movflags", "+faststart", OUT], stdin=subprocess.PIPE)
+    import time; t_start = time.time()
     for i in range(N):
         ff.stdin.write(frame(i).tobytes())
-        if i % 150 == 0: print(f"{i / FPS:.0f}s", flush=True)
+        if i % 30 == 0 or i == N - 1:   # progress meter: bar, percent, ETA
+            k = (i + 1) / N; el = time.time() - t_start; eta = el / k - el
+            bar = "#" * int(k * 30) + "-" * (30 - int(k * 30))
+            print(f"[{bar}] {k * 100:5.1f}%  frame {i + 1}/{N}  elapsed {el / 60:4.1f} min  ETA {eta / 60:4.1f} min", flush=True)
     ff.stdin.close(); ff.wait(); os.remove(wav); print("wrote", OUT)
