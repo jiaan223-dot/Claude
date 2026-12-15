@@ -14,6 +14,8 @@ that show one word at a time.
 
 ## Setup (once)
 
+**New to this? Follow [SETUP_GUIDE.md](SETUP_GUIDE.md) for a click-by-click walkthrough.** The short version:
+
 1. **Install Python 3.10+ and ffmpeg.**
    - Windows: `winget install ffmpeg`
    - Mac: `brew install ffmpeg`
